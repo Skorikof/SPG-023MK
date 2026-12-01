@@ -47,17 +47,13 @@ class AlarmSteps:
                                               stop_gear=True, emit_stage=True),
     }
 
-    # положение траверсы на аварийных концевиках (линейка траверсы перевёрнута: верх -
-    # меньше), по словам заказчика 19.10: верхний ≈ -12, нижний - после ≈ 550
-    TRAVERSE_UP_SWITCH = -12
-    TRAVERSE_DOWN_SWITCH = 550
-
     def __init__(self, model: Model):
         self.logger = my_logger.get_logger(__name__)
         self.model = model
         self.signals = AlarmSignals()
         self.flag_alarm_traverse = False
-        
+        self._up_rejected = False       # о неправдоподобном верхнем концевике уже записано в лог
+
     def _stop_gear(self):
         self.model.fc_control(tag="stop", adr=1)
         self.model.fc_control(tag="stop", adr=2)
@@ -114,25 +110,21 @@ class AlarmSteps:
         """Check and handle traverse position alarms."""
         try:
             tag = None
-            if not self.model.switch_dict.get('alarm_highest_position', False):
+            if not self.model.alarm_confirmed('traverse_up'):
+                self._up_rejected = False
+            if self.model.alarm_confirmed('traverse_up') and self._up_alarm_plausible():
                 tag = 'up'
-            elif not self.model.switch_dict.get('alarm_lowest_position', False):
+            elif self.model.alarm_confirmed('traverse_down'):
                 tag = 'down'
 
-            if (tag and not self.flag_alarm_traverse
-                    and self.model.alarm_confirmed('traverse')):
+            if tag and not self.flag_alarm_traverse:
                 self.flag_alarm_traverse = True
                 msg = f'alarm_traverse_{tag}'
                 dump.event('alarm', msg, f'traverse={self.model.move_traverse}')
-                # верхний аварийный концевик - у траверсы ≈ -12, нижний - после ≈ 550 (линейка
-                # траверсы перевёрнута); далеко от них сработать он не мог - в лог для разбора
-                pos = self.model.move_traverse
-                far = (pos is not None and ((tag == 'up' and pos > self.TRAVERSE_UP_SWITCH + 50)
-                                            or (tag == 'down' and pos < self.TRAVERSE_DOWN_SWITCH - 50)))
-                self.logger.warning(f'{msg}: сигнал {self.model.alarm_reads.get("traverse")} чтений подряд, '
-                                    f'{self.model.alarm_held.get("traverse", 0) * 1000:.0f} мс, '
-                                    f'траверса {pos}'
-                                    f'{" - далеко от концевика, вероятно неисправность входа" if far else ""}')
+                name = f'traverse_{tag}'
+                self.logger.warning(f'{msg}: сигнал {self.model.alarm_reads.get(name)} чтений подряд, '
+                                    f'{self.model.alarm_held.get(name, 0) * 1000:.0f} мс, '
+                                    f'траверса {self.model.move_traverse}')
                 self._set_common_alarm_flags(msg)
 
                 # как у остальных аварий: стоп привода и траверсы, испытание прекращается.
@@ -145,6 +137,27 @@ class AlarmSteps:
 
         except Exception as e:
             self.logger.error(e)
+
+    def _up_alarm_plausible(self) -> bool:
+        """
+        Верхний аварийный концевик стоит у траверсы ≈ -12 мм (линейка перевёрнута: верх -
+        меньше). Если траверса ниже TRAVERSE_ALARM_UP_MAX, сработать он не мог - это ложный
+        сигнал входа (30.11 и 01.12 - дольше секунды при траверсе на 274 мм): авария не
+        засчитывается. Если линейка ещё не нашла референтную точку, её показание не больше
+        настоящего положения, поэтому настоящая авария так не пропадёт. Для нижнего
+        концевика это неверно - его по положению не проверяем
+        """
+        pos = self.model.move_traverse
+        if pos <= config.traverse_alarm_up_max:
+            self._up_rejected = False
+            return True
+        if not self._up_rejected:
+            self._up_rejected = True
+            held = self.model.alarm_held.get('traverse_up', 0) * 1000
+            self.logger.warning(f'Верхний аварийный концевик траверсы: сигнал {held:.0f} мс, но траверса '
+                                f'на {pos:.1f} - неправдоподобно, авария не засчитана, проверить вход/проводку')
+            dump.event('alarm_implausible', 'traverse_up', f'traverse={pos}', f'{held:.0f}')
+        return False
 
     def reset_traverse_alarm_flag(self):
         self.flag_alarm_traverse = False

@@ -217,12 +217,21 @@ class AppWindow(QMainWindow):
     @log_exceptions
     def btn_main_stop_clicked(self):
         self.main_ui_msg(*TextMsg.msg_from_controller('red_btn'))
+        # прежняя авария траверсы снята: иначе «OK» на этом сообщении снова запускал траверсу,
+        # а новая авария не засчитывалась. Если сигнал ещё держится - авария придёт снова
+        self.model.alarm_tag = ''
+        self.model.flag_alarm = False
+        self.controller.alarm_steps.reset_traverse_alarm_flag()
         self.model.work_interrupted_operator()
         self.logger.info(f'PUSH BIG RED BUTTON')
 
     @log_exceptions
     def btn_ok_message_clicked(self):
         if self.tag_msg == 'warning':
+            if self.model.alarm_tag in ('alarm_traverse_up', 'alarm_traverse_down'):
+                # траверса сейчас поедет - «Стоп» на экране должен работать
+                self.main_stop_state(True)
+
             if self.model.alarm_tag == 'alarm_traverse_up':
                 self.controller.trav_serv.traverse_move_out_alarm('up')
 

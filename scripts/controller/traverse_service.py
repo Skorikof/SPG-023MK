@@ -77,11 +77,20 @@ class TraverseService:
             self.logger.error(e)
     
     def traverse_move_out_alarm(self, pos):
+        """
+        Вывод траверсы с аварийного концевика - только ОТ концевика: с верхнего вниз
+        (координата растёт), с нижнего вверх. Раньше цель была просто 50 / 500, и при
+        ложном сигнале верхнего концевика (траверса на 274) она ехала к 50 - вверх
+        """
         try:
+            now = self.model.move_traverse
             if pos == 'up':
-                self.set_trav_point = 50
+                # на 10 мм дальше порога аварии, чтобы остановка не попала снова под него
+                target = config.traverse_alarm_up_max + 10
+                self.set_trav_point = max(target, now)
             elif pos == 'down':
-                self.set_trav_point = 500
+                self.set_trav_point = 500 if now > 500 else now - 50
+            self.logger.info(f'Вывод траверсы с концевика ({pos}): {now} -> {self.set_trav_point}')
             self.signals.set_stage.emit(Stage.ALARM_TRAVERSE)
             self._traverse_move_position()
 
