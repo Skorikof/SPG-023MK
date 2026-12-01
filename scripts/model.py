@@ -142,6 +142,9 @@ class Model:
         # когда сигнал аварии появился и сколько он держится (до последнего чтения с сигналом), с
         self.alarm_since = {}
         self.alarm_held = {}
+        # регистр входов 0x2005 по последнему чтению и с какого момента он такой -
+        # для записи изменений в лог: (значение, время ПК, счётчик 0x2004, чтений)
+        self._inputs_last = None
         # последние температуры - максимум испытания считается по медиане трёх,
         # чтобы одиночный выброс датчика не попадал в аварию и в архив
         self._recent_temps = deque(maxlen=3)
@@ -350,6 +353,24 @@ class Model:
         return (self.alarm_reads.get(name, 0) >= config.alarm_filter_reads
                 and self.alarm_held.get(name, 0.0) * 1000 >= ms)
 
+    def _log_inputs_change(self, res):
+        """Изменение регистра входов 0x2005 - в лог целиком: какие биты сменились, сколько
+        держалось прежнее значение по часам ПК и по счётчику контроллера 0x2004"""
+        value, counter, now = res[5], res[4], time.monotonic()
+        last = self._inputs_last
+        if last is not None and last[0] == value:
+            self._inputs_last = (*last[:3], last[3] + 1)
+            return
+        self._inputs_last = (value, now, counter, 1)
+        if last is None:
+            self.logger.info(f'Входы 0x2005 = {value:#06x}, 0x2003 = {res[3]:#06x}')
+            return
+        old, since, counter_old, reads = last
+        bits = ' '.join(f'{b}:{old >> b & 1}->{value >> b & 1}' for b in range(16) if (old ^ value) >> b & 1)
+        self.logger.info(f'Входы 0x2005: {old:#06x} -> {value:#06x} (биты {bits}), прежнее держалось '
+                         f'{(now - since) * 1000:.0f} мс ПК / {(counter - counter_old) % 65536} мс контроллера, '
+                         f'{reads} чтений; 0x2003 = {res[3]:#06x}, траверса {self.move_traverse}')
+
     def _count_traverse_alarm_reads(self):
         """Концевики траверсы - только при чтении регистров (в режиме буфера их нет).
         Верхний и нижний считаются отдельно: залипший один не должен подтверждать другой"""
@@ -485,6 +506,7 @@ class Model:
             self._update_temperature(max(self.data_test.first_temperature,
                                          self.data_test.second_temperature))
 
+            self._log_inputs_change(res)
             self._update_switch_dict(result.get('switch'))
             self._count_traverse_alarm_reads()
             self._update_state_dict(result.get('state'))

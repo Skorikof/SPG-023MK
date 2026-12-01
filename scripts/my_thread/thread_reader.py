@@ -29,6 +29,7 @@ class ReaderThread(QRunnable):
         self.client = client
 
         self.read_tag: str = 'reg'
+        self.reg_pause: float = config.reg_read_pause
 
         self.reg_buffer: int = REG_BUFFER_START
         self.buffer_count: int = REG_BUFFER_RECORDS_PER_READ
@@ -74,10 +75,11 @@ class ReaderThread(QRunnable):
                         result = {'regs': rr.registers}
                         self.signals.read_result.emit(result, self.read_tag)
                         
-                    # time.sleep(self.PAUSE_REG)
-
                 except Exception as e:
                     self.signals.thread_err.emit(f'ERROR in thread reader reg - {e}')
+
+                if self.reg_pause > 0:
+                    time.sleep(self.reg_pause)
 
             elif self.read_tag == 'buffer':
                 try:

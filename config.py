@@ -127,6 +127,12 @@ class Config:
         return int(os.getenv("COLLECT_MAX_CYCLES", "6"))
 
     @property
+    def reg_read_pause(self) -> float:
+        """Пауза между чтениями регистров, с (REG_READ_PAUSE_MS, мс; 0 - без паузы). Чтения
+        буфера не касается. Не больше 200 мс: без обмена 1 с контроллер блокирует привод"""
+        return min(max(float(os.getenv("REG_READ_PAUSE_MS", "0")), 0.0), 200.0) / 1000.0
+
+    @property
     def traverse_alarm_up_max(self) -> float:
         """Верхний аварийный концевик траверсы засчитывается, только если траверса не ниже
         этого положения, мм (сам концевик ≈ -12, линейка перевёрнута: верх - меньше)"""

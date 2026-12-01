@@ -30,6 +30,7 @@ class Reader:
         self.signals.stop.connect(self.reader.stop_read)
         self.signals.stop_test.connect(self.reader.stop_test)
         self.signals.exit.connect(self.reader.exit_read)
+        self.logger.info(f'Чтение регистров: пауза {self.reader.reg_pause * 1000:.0f} мс')
         self.threadpool.start(self.reader)
 
     def reader_start(self):
